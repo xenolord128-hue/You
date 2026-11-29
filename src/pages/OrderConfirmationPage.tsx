@@ -2,7 +2,8 @@ import React, { useMemo } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { Clock, MapPin, PackageSearch } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
-import { formatBDT, isDhakaCity } from '../lib/formatters';
+import { formatBDT } from '../lib/formatters';
+import { isInsideDhakaLocation } from '../lib/deliveryZone';
 import { Order } from '../types/ecommerce';
 import { OrderLocationPreviewMap } from '../components/BoutiqueLocatorMap';
 import { BrandLogo } from '../components/BrandLogo';
@@ -71,14 +72,19 @@ export const OrderConfirmationPage: React.FC = () => {
     }
   }, [order.orderNumber]);
 
-  const inDhaka = isDhakaCity(order.city);
+  const inDhaka = isInsideDhakaLocation({
+    city: order.city,
+    area: order.area,
+    address: order.address,
+    postalCode: order.postalCode,
+  });
   const expectedDelivery =
     order.deliveryMethod === 'Express Delivery'
       ? inDhaka
         ? 'Same-day / Next-morning (Within 24 hrs)'
         : '1–2 business days (Priority Dispatch)'
       : inDhaka
-      ? '24–48 hours inside Dhaka & Savar'
+      ? '24–48 hours inside Dhaka'
       : '3–5 business days nationwide';
 
   return (

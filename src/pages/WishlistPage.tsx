@@ -49,7 +49,7 @@ export const WishlistPage: React.FC = () => {
             return (
             <article key={product.id} className="flex flex-col rounded-2xl sm:rounded-3xl overflow-hidden bg-white border border-[#D9D9D9] hover:border-[#0A0A0A] transition-colors">
               <Link
-                to={`/product/${product.slug}`}
+                to={`/product/${product.id}`}
                 className="aspect-[4/5] bg-[#EAE9E4] overflow-hidden block"
               >
                 <CloudMediaImage
@@ -70,7 +70,7 @@ export const WishlistPage: React.FC = () => {
                     {product.category} · {product.inventory > 0 ? 'In Stock' : 'Out of Stock'}
                   </p>
                   <Link
-                    to={`/product/${product.slug}`}
+                    to={`/product/${product.id}`}
                     className="mt-1 block text-sm font-medium text-[#0A0A0A] hover:underline truncate"
                   >
                     {product.name}

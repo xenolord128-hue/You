@@ -26,6 +26,7 @@ import {
 } from '../lib/firebase';
 import { apiUrl } from '../lib/api';
 import { computeProductSalesFromOrders, sortProductSalesDescending } from '../lib/salesAnalytics';
+import { mergeOrdersByUpdatedAt } from '../lib/orderUtils';
 
 export interface PublicCatalogResponse {
   connected: boolean;
@@ -375,9 +376,7 @@ export async function fetchAdminProductsCatalog(
     fsProducts
   );
 
-  const orderMap = new Map<string, Order>();
-  fsOrders.forEach((o) => orderMap.set(o.id, o));
-  (backendData?.orders || []).forEach((o) => orderMap.set(o.id, o));
+  const mergedOrders = mergeOrdersByUpdatedAt(fsOrders, backendData?.orders || []);
 
   const couponMap = new Map<string, Coupon>();
   fsCoupons.forEach((c) => couponMap.set(c.id, c));
@@ -386,10 +385,6 @@ export async function fetchAdminProductsCatalog(
   const reviewMap = new Map<string, Review>();
   fsReviews.forEach((r) => reviewMap.set(r.id, r));
   (backendData?.reviews || []).forEach((r) => reviewMap.set(r.id, r));
-
-  const mergedOrders = Array.from(orderMap.values()).sort(
-    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-  );
 
   const computedSales = computeProductSalesFromOrders(mergedOrders, mergedProducts);
 

@@ -3,4 +3,11 @@ Allow: /
 Disallow: /admin
 Disallow: /checkout
 Disallow: /cart
+
+User-agent: Googlebot
+Allow: /
+
+User-agent: Googlebot-Image
+Allow: /
+
 Sitemap: /sitemap.xml

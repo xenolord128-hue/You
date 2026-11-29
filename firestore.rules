@@ -178,7 +178,7 @@ service cloud.firestore {
         && data.total is number && data.total >= 0
         && data.status in ['Order Received', 'Order Confirmed', 'Processing', 'Packed', 'Shipped', 'Out for Delivery', 'Delivered', 'Cancelled']
         && isValidStr(data.createdAt, 1, 64)
-        && (!('userId' in data) || (isSignedIn() && data.userId == request.auth.uid))
+        && (!('userId' in data) || isAdmin() || (isSignedIn() && data.userId == request.auth.uid))
         && (!('isGuest' in data) || data.isGuest is bool)
         && (!('customerEmail' in data) || isValidStr(data.customerEmail, 0, 200))
         && (!('area' in data) || isValidStr(data.area, 0, 80))
@@ -338,13 +338,16 @@ service cloud.firestore {
       allow create: if isValidId(orderId)
         && isValidOrder(incoming())
         && incoming().id == orderId
-        && incoming().status == 'Order Received'
-        && incoming().paymentStatus == 'Pending';
+        && (
+          isAdmin() ||
+          (incoming().status == 'Order Received' && incoming().paymentStatus == 'Pending')
+        );
       allow update: if isValidId(orderId)
         && isAdmin()
         && isValidOrder(incoming())
         && incoming().id == existing().id
-        && incoming().createdAt == existing().createdAt;
+        && incoming().createdAt == existing().createdAt
+        && (!('userId' in existing()) || incoming().userId == existing().userId);
       allow delete: if isValidId(orderId) && isAdmin();
     }
 
@@ -354,8 +357,10 @@ service cloud.firestore {
       allow create: if isValidId(trackingId)
         && isValidOrderTracking(incoming())
         && incoming().id == trackingId
-        && incoming().status == 'Order Received'
-        && incoming().paymentStatus == 'Pending';
+        && (
+          isAdmin() ||
+          (incoming().status == 'Order Received' && incoming().paymentStatus == 'Pending')
+        );
       allow update: if isValidId(trackingId)
         && isAdmin()
         && isValidOrderTracking(incoming())

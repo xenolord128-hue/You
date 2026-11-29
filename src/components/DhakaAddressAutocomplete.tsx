@@ -114,30 +114,34 @@ const DhakaAddressAutocompleteInner: React.FC<DhakaAddressAutocompleteProps> = (
           ],
         });
 
-        let city = 'Dhaka';
+        let locality = '';
+        let adminArea2 = '';
         let area = '';
         let postalCode = '';
 
         const components = place.addressComponents || [];
         for (const comp of components) {
-          if (
-            comp.types.includes('locality') ||
-            comp.types.includes('administrative_area_level_2')
-          ) {
-            city = comp.longText || city;
+          if (!locality && comp.types.includes('locality')) {
+            locality = comp.longText || '';
+          }
+          if (!adminArea2 && comp.types.includes('administrative_area_level_2')) {
+            adminArea2 = comp.longText || '';
           }
           if (
-            comp.types.includes('sublocality_level_1') ||
-            comp.types.includes('sublocality') ||
-            comp.types.includes('neighborhood')
+            !area &&
+            (comp.types.includes('sublocality_level_1') ||
+              comp.types.includes('sublocality') ||
+              comp.types.includes('neighborhood') ||
+              comp.types.includes('administrative_area_level_3'))
           ) {
-            area = comp.longText || area;
+            area = comp.longText || '';
           }
-          if (comp.types.includes('postal_code')) {
-            postalCode = comp.longText || postalCode;
+          if (!postalCode && comp.types.includes('postal_code')) {
+            postalCode = comp.longText || '';
           }
         }
 
+        const city = locality || adminArea2 || 'Dhaka';
         const formatted =
           place.formattedAddress ||
           suggestion.placePrediction.text.text ||
@@ -148,7 +152,7 @@ const DhakaAddressAutocompleteInner: React.FC<DhakaAddressAutocompleteProps> = (
           formattedAddress: formatted,
           city,
           area: area || city,
-          postalCode: postalCode || '1212',
+          postalCode,
           location: place.location
             ? { lat: place.location.lat(), lng: place.location.lng() }
             : undefined,

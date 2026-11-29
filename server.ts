@@ -25,6 +25,7 @@ import {
   buildAdminOrderNotification,
   resolvePublicStoreOrigin,
 } from './src/lib/orderNotification';
+import { calculateDeliveryShipping } from './src/lib/deliveryZone';
 
 dotenv.config();
 
@@ -422,16 +423,19 @@ async function upsertFirestoreDoc(
   collectionId: string,
   docId: string,
   data: Record<string, unknown>,
-  firebaseIdToken: string
+  firebaseIdToken?: string
 ): Promise<void> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (firebaseIdToken) {
+    headers.Authorization = `Bearer ${firebaseIdToken}`;
+  }
   const res = await fetch(
     `${FIRESTORE_REST_BASE}/${encodeURIComponent(collectionId)}/${encodeURIComponent(docId)}`,
     {
       method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${firebaseIdToken}`,
-      },
+      headers,
       body: JSON.stringify({ fields: toFirestoreFields(data) }),
     }
   );
@@ -482,6 +486,76 @@ async function syncProductSalesToFirestore(
     ),
     ...toDeleteIds.map((pid) => deleteFirestoreDoc('product_sales', pid, firebaseToken)),
   ]);
+}
+
+function buildServerTrackingDocId(orderNumber: string, phone: string): string {
+  const cleanOrder = String(orderNumber || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9-]/g, '');
+  const digits = String(phone || '').replace(/\D/g, '').slice(-10);
+  return sanitizeSafeId(`${cleanOrder}_${digits}`);
+}
+
+function buildServerOrderTrackingPayload(order: StoreRecord): Record<string, unknown> {
+  const trackingId = buildServerTrackingDocId(
+    String(order.orderNumber || ''),
+    String(order.customerPhone || '')
+  );
+  const rawItems = Array.isArray(order.items) ? (order.items as { quantity?: number }[]) : [];
+  const itemCount = Math.max(
+    1,
+    rawItems.reduce((sum, item) => sum + (Number(item?.quantity) || 1), 0)
+  );
+  const cleanDeliveryStatus =
+    String(order.deliveryStatus || 'Awaiting studio confirmation').trim().slice(0, 200) ||
+    'Awaiting studio confirmation';
+  return {
+    id: trackingId,
+    orderId: String(order.id || ''),
+    orderNumber: String(order.orderNumber || '').slice(0, 40),
+    status: String(order.status || 'Order Received'),
+    paymentStatus: String(order.paymentStatus || 'Pending'),
+    deliveryStatus: cleanDeliveryStatus,
+    deliveryMethod:
+      order.deliveryMethod === 'Express Delivery' ? 'Express Delivery' : 'Standard Delivery',
+    city: String(order.city || '').slice(0, 80),
+    total: Math.max(0, Number(order.total) || 0),
+    itemCount,
+    createdAt: String(order.createdAt || new Date().toISOString()),
+  };
+}
+
+function parseServerOrderTimestamp(order: StoreRecord | undefined | null): number {
+  if (!order) return 0;
+  const raw = order.updatedAt || order.createdAt || '';
+  const ts = Date.parse(String(raw));
+  return Number.isFinite(ts) ? ts : 0;
+}
+
+function mergeServerOrdersByUpdatedAt(
+  primary: StoreRecord[],
+  secondary: StoreRecord[]
+): StoreRecord[] {
+  const ordMap = new Map<string, StoreRecord>();
+  const consider = (o: StoreRecord) => {
+    if (!o || typeof o.id !== 'string' || !o.id) return;
+    const prev = ordMap.get(o.id);
+    if (!prev) {
+      ordMap.set(o.id, o);
+      return;
+    }
+    if (parseServerOrderTimestamp(o) >= parseServerOrderTimestamp(prev)) {
+      ordMap.set(o.id, o);
+    }
+  };
+  primary.forEach(consider);
+  secondary.forEach(consider);
+  return Array.from(ordMap.values()).sort(
+    (a, b) =>
+      (Date.parse(String(b.createdAt || '')) || 0) -
+      (Date.parse(String(a.createdAt || '')) || 0)
+  );
 }
 
 function getEffectiveProductSales(store: PersistedStore): ProductSaleStat[] {
@@ -564,14 +638,10 @@ async function hydrateStoreFromFirestore(forceAdmin = false, firebaseIdToken?: s
         listFirestoreCollection('coupons', firebaseIdToken),
       ]);
       if (ordRes.status === 'fulfilled') {
-        const ordMap = new Map<string, StoreRecord>();
-        for (const o of Array.isArray(current.orders) ? current.orders : []) {
-          if (o && typeof o.id === 'string') ordMap.set(o.id, o);
-        }
-        for (const o of ordRes.value) {
-          if (o && typeof o.id === 'string') ordMap.set(o.id, o);
-        }
-        current.orders = Array.from(ordMap.values());
+        current.orders = mergeServerOrdersByUpdatedAt(
+          Array.isArray(current.orders) ? current.orders : [],
+          ordRes.value
+        );
         const computedSales = computeProductSalesFromOrders(current.orders, current.products || []);
         current.productSales = computedSales;
         await syncProductSalesToFirestore(
@@ -703,11 +773,6 @@ function isSafeHttpUrl(value: unknown): value is string {
 function sanitizeSafeId(value: unknown): string {
   if (typeof value !== 'string') return '';
   return value.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
-}
-
-function isDhakaCityServer(city: string): boolean {
-  const c = city.trim().toLowerCase();
-  return c === 'dhaka' || c === 'savar' || c.includes('dhaka') || c.includes('savar');
 }
 
 function normalizePhoneLast10(phone: string): string {
@@ -1562,19 +1627,24 @@ async function startServer() {
     address_components?: { long_name?: string; types?: string[] }[];
   }) {
     const components = Array.isArray(result.address_components) ? result.address_components : [];
-    let city = '';
+    let locality = '';
+    let adminArea2 = '';
     let area = '';
     let postalCode = '';
     for (const comp of components) {
       const types = Array.isArray(comp.types) ? comp.types : [];
-      if (!city && (types.includes('locality') || types.includes('administrative_area_level_2'))) {
-        city = comp.long_name || '';
+      if (!locality && types.includes('locality')) {
+        locality = comp.long_name || '';
+      }
+      if (!adminArea2 && types.includes('administrative_area_level_2')) {
+        adminArea2 = comp.long_name || '';
       }
       if (
         !area &&
         (types.includes('sublocality_level_1') ||
           types.includes('sublocality') ||
-          types.includes('neighborhood'))
+          types.includes('neighborhood') ||
+          types.includes('administrative_area_level_3'))
       ) {
         area = comp.long_name || '';
       }
@@ -1582,6 +1652,7 @@ async function startServer() {
         postalCode = comp.long_name || '';
       }
     }
+    const city = locality || adminArea2;
     const lat = Number(result.geometry?.location?.lat);
     const lng = Number(result.geometry?.location?.lng);
     return {
@@ -2048,14 +2119,18 @@ async function startServer() {
       Number(storeSettings.freeShippingThreshold ?? DEFAULT_STORE_SETTINGS.freeShippingThreshold)
     );
 
-    const baseShipping = isDhakaCityServer(city) ? insideCharge : outsideCharge;
-    const freeEligible = subtotal >= freeThreshold && subtotal > 0;
-    const shipping =
-      deliveryMethod === 'Express Delivery'
-        ? (freeEligible ? 0 : baseShipping) + expressSurcharge
-        : freeEligible
-        ? 0
-        : baseShipping;
+    const { deliveryCharge: shipping } = calculateDeliveryShipping({
+      city,
+      area,
+      address,
+      postalCode,
+      subtotal,
+      deliveryMethod: deliveryMethod as 'Standard Delivery' | 'Express Delivery',
+      insideDhakaCharge: insideCharge,
+      outsideDhakaCharge: outsideCharge,
+      expressSurcharge,
+      freeShippingThreshold: freeThreshold,
+    });
 
     let discount = 0;
     let appliedCouponCode: string | undefined;
@@ -2228,6 +2303,14 @@ async function startServer() {
       orderNotifications: nextNotifications,
       ...(nextCoupons ? { coupons: nextCoupons } : {}),
     });
+
+    const trackingPayload = buildServerOrderTrackingPayload(savedOrder);
+    if (trackingPayload.id) {
+      await Promise.allSettled([
+        upsertFirestoreDoc('orders', orderId, savedOrder),
+        upsertFirestoreDoc('order_tracking', String(trackingPayload.id), trackingPayload),
+      ]);
+    }
 
     const ackToken = signNotificationAckToken(orderId, orderNumber);
 
@@ -2606,17 +2689,26 @@ async function startServer() {
       }
     }
 
+    const nowIso = new Date().toISOString();
+    const cleanedDeliveryStatus =
+      typeof deliveryStatus === 'string'
+        ? deliveryStatus.trim().slice(0, 200) || 'Awaiting studio confirmation'
+        : undefined;
+
+    let updatedOrderRecord: StoreRecord = targetOrder;
     const nextOrders = existingOrders.map((o) => {
       if (o.id !== orderId) return o;
-      return {
+      const merged: StoreRecord = {
         ...o,
         ...(typeof status === 'string' ? { status } : {}),
         ...(typeof paymentStatus === 'string' ? { paymentStatus } : {}),
-        ...(typeof deliveryStatus === 'string'
-          ? { deliveryStatus: deliveryStatus.trim().slice(0, 240) }
+        ...(cleanedDeliveryStatus !== undefined
+          ? { deliveryStatus: cleanedDeliveryStatus }
           : {}),
-        updatedAt: new Date().toISOString(),
+        updatedAt: nowIso,
       };
+      updatedOrderRecord = merged;
+      return merged;
     });
 
     const nextProductSales = computeProductSalesFromOrders(
@@ -2632,10 +2724,24 @@ async function startServer() {
     });
 
     if (firebaseAdminVerified && firebaseToken) {
-      await syncProductSalesToFirestore(nextProductSales, firebaseToken).catch(() => {});
+      const trackingPayload = buildServerOrderTrackingPayload(updatedOrderRecord);
+      await Promise.allSettled([
+        upsertFirestoreDoc('orders', orderId, updatedOrderRecord, firebaseToken),
+        ...(trackingPayload.id
+          ? [
+              upsertFirestoreDoc(
+                'order_tracking',
+                String(trackingPayload.id),
+                trackingPayload,
+                firebaseToken
+              ),
+            ]
+          : []),
+        syncProductSalesToFirestore(nextProductSales, firebaseToken),
+      ]);
     }
 
-    return res.json({ ok: true, productSales: nextProductSales });
+    return res.json({ ok: true, order: updatedOrderRecord, productSales: nextProductSales });
   });
 
   // Admin Real Media Upload Endpoint (Images up to 10MB, Videos up to 50MB + Magic Byte Verification)
@@ -3635,6 +3741,8 @@ async function startServer() {
   app.use('/uploads', (_req, res) => {
     res.status(404).send('Uploaded media not found.');
   });
+
+  app.use(express.static(path.resolve(__dirname, 'public')));
 
   if (!IS_PRODUCTION) {
     const { createServer: createViteServer } = await import('vite');

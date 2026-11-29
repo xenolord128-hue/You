@@ -17,6 +17,7 @@ import { BrandLogo } from '../components/BrandLogo';
 import { Reveal } from '../components/Motion';
 import { CloudMediaImage } from '../components/CloudMediaImage';
 import { ProductCard } from '../components/ProductCard';
+import { AdBanner468x60, AdContainer4f97 } from '../components/Ads';
 import {
   EDITORIAL_MEDIA,
   HERO_CAMPAIGN_FALLBACK_URL,
@@ -356,6 +357,8 @@ export const HomePage: React.FC = () => {
           </div>
         </div>
       </section>
+
+      <AdBanner468x60 />
 
       {/* ================= 2. 4-CARD EDITORIAL CATEGORY TILES (SINGLE 4-COL ROW ON ALL DEVICES) ================= */}
       <section className="mx-auto max-w-[1400px] px-3 sm:px-8 lg:px-12 py-4 sm:py-10 lg:py-12">
@@ -703,6 +706,8 @@ export const HomePage: React.FC = () => {
           )}
         </section>
       </Reveal>
+
+      <AdContainer4f97 />
 
       {/* ================= 5B. BEST SELLERS (AUTOMATIC SALES-DRIVEN RANKING) ================= */}
       {topBestSellers.length > 0 && (

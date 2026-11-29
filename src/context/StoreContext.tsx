@@ -62,6 +62,7 @@ import {
   trackPurchaseEvent,
 } from '../lib/metaPixel';
 import { AppLanguage, TRANSLATIONS } from '../lib/i18n';
+import { mergeOrdersByUpdatedAt } from '../lib/orderUtils';
 import {
   auth,
   cleanFirestorePayload,
@@ -949,10 +950,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
           setCollections(data.collections.map(normalizeCollectionMedia));
         }
         if (Array.isArray(data.orders)) {
-          const sorted = [...data.orders].sort(
-            (a, b) =>
-              new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-          );
+          const sorted = mergeOrdersByUpdatedAt(ordersRef.current, data.orders);
+          ordersRef.current = sorted;
           setOrders(sorted);
           try {
             localStorage.setItem(LOCAL_ORDERS_KEY, JSON.stringify(sorted));
@@ -1012,17 +1011,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
       collection(db, 'orders'),
       (snap) => {
         const fsOrders = snap.docs.map((d) => d.data() as Order);
-        const map = new Map<string, Order>();
-        ordersRef.current.forEach((o) => {
-          if (o && typeof o.id === 'string') map.set(o.id, o);
-        });
-        fsOrders.forEach((o) => {
-          if (o && typeof o.id === 'string') map.set(o.id, o);
-        });
-        const sorted = Array.from(map.values()).sort(
-          (a, b) =>
-            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-        );
+        const sorted = mergeOrdersByUpdatedAt(ordersRef.current, fsOrders);
         ordersRef.current = sorted;
         setOrders(sorted);
         try {
@@ -1318,7 +1307,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
       const nowIso = new Date().toISOString();
 
       const cleanArea = (orderData.area || orderData.city || 'Dhaka').trim().slice(0, 80);
-      const cleanPostal = (orderData.postalCode || '1340').trim().slice(0, 20);
+      const cleanPostal = (orderData.postalCode || '0000').trim().slice(0, 20);
 
       const newOrder: Order = cleanFirestorePayload<Order>({
         ...orderData,
@@ -1326,7 +1315,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
         orderNumber: orderNumber.slice(0, 40),
         userId: auth.currentUser?.uid || undefined,
         area: cleanArea.length >= 2 ? cleanArea : 'Dhaka',
-        postalCode: cleanPostal.length >= 3 ? cleanPostal : '1340',
+        postalCode: cleanPostal.length >= 3 ? cleanPostal : '0000',
         customerName: orderData.customerName.trim().slice(0, 120),
         customerEmail: orderData.customerEmail.trim().slice(0, 200),
         customerPhone: orderData.customerPhone.trim().slice(0, 25),
@@ -2179,33 +2168,76 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
       patch: { status?: OrderStatus; paymentStatus?: PaymentStatus; deliveryStatus?: string }
     ) => {
       const cleanId = sanitizeDocId(orderId);
-      const existingOrder = orders.find((o) => o.id === cleanId);
-      if (!existingOrder) return;
+      const existingOrder =
+        ordersRef.current.find((o) => o.id === orderId || o.id === cleanId) ??
+        orders.find((o) => o.id === orderId || o.id === cleanId);
+      if (!existingOrder) {
+        throw new Error('Order could not be found. Refreshing order list may be required.');
+      }
+
+      const rawDeliveryStatus =
+        patch.deliveryStatus !== undefined
+          ? patch.deliveryStatus
+          : existingOrder.deliveryStatus;
+      const cleanDeliveryStatus =
+        String(rawDeliveryStatus || '').trim().slice(0, 200) ||
+        'Awaiting studio confirmation';
+      const cleanPostalCode =
+        typeof existingOrder.postalCode === 'string'
+          ? existingOrder.postalCode.trim().slice(0, 20)
+          : undefined;
 
       const updatedOrder: Order = cleanFirestorePayload<Order>({
         ...existingOrder,
         ...patch,
+        id: cleanId,
+        deliveryStatus: cleanDeliveryStatus,
+        ...(cleanPostalCode !== undefined ? { postalCode: cleanPostalCode } : {}),
         updatedAt: new Date().toISOString(),
       });
 
-      const nextOrdersList = orders.map((o) => (o.id === cleanId ? updatedOrder : o));
-      const nextSales = computeProductSalesFromOrders(nextOrdersList, allProducts);
+      const previousOrders = ordersRef.current;
+      const currentCatalog = allProductsRef.current;
+      const nextOrdersList = previousOrders.map((o) =>
+        o.id === existingOrder.id || o.id === cleanId ? updatedOrder : o
+      );
+      const nextSales = computeProductSalesFromOrders(nextOrdersList, currentCatalog);
 
-      const apiRes = await adminApiCall<{ ok?: boolean; productSales?: ProductSaleStat[] }>(
-        `/api/admin/orders/${encodeURIComponent(cleanId)}`,
-        'PATCH',
-        { ...patch, order: existingOrder }
-      ).catch((err) => {
-        if (
-          isVerifiedAdminUser(auth.currentUser) &&
-          err instanceof Error &&
-          (err.message.toLowerCase().includes('failed to fetch') ||
-            err.message.toLowerCase().includes('order not found'))
-        ) {
-          return null;
+      // Optimistic update so rapid changes don't clobber each other and stale snapshots don't revert UI
+      ordersRef.current = nextOrdersList;
+      setOrders(nextOrdersList);
+      setProductSales(nextSales);
+      try {
+        localStorage.setItem(LOCAL_ORDERS_KEY, JSON.stringify(nextOrdersList));
+      } catch {
+        // ignore storage
+      }
+
+      let apiRes: { ok?: boolean; productSales?: ProductSaleStat[] } | null = null;
+      let apiError: Error | null = null;
+      try {
+        apiRes = await adminApiCall<{ ok?: boolean; productSales?: ProductSaleStat[] }>(
+          `/api/admin/orders/${encodeURIComponent(cleanId)}`,
+          'PATCH',
+          { ...patch, deliveryStatus: cleanDeliveryStatus, order: existingOrder }
+        );
+      } catch (err) {
+        apiError =
+          err instanceof Error ? err : new Error('Unable to update order on backend.');
+      }
+
+      const googleAdminActive = isVerifiedAdminUser(auth.currentUser);
+      if (!googleAdminActive && (apiError || !apiRes)) {
+        ordersRef.current = previousOrders;
+        setOrders(previousOrders);
+        setProductSales(computeProductSalesFromOrders(previousOrders, currentCatalog));
+        try {
+          localStorage.setItem(LOCAL_ORDERS_KEY, JSON.stringify(previousOrders));
+        } catch {
+          // ignore
         }
-        throw err;
-      });
+        throw apiError || new Error('Administrator session expired. Please log in again.');
+      }
 
       const trackingId = buildTrackingDocId(
         updatedOrder.orderNumber,
@@ -2228,7 +2260,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
         createdAt: updatedOrder.createdAt,
       });
 
-      if (isVerifiedAdminUser(auth.currentUser)) {
+      if (googleAdminActive) {
+        let firestoreSaved = false;
+        let firestoreErr: unknown = null;
         try {
           const batch = writeBatch(db);
           batch.set(doc(db, 'orders', cleanId), updatedOrder);
@@ -2247,31 +2281,39 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({
 
           await batch.commit();
           fsProductSalesRef.current = nextSales;
+          firestoreSaved = true;
         } catch (err) {
-          if (!apiRes) {
-            handleFirestoreError(err, OperationType.UPDATE, `orders/${cleanId}`);
+          firestoreErr = err;
+          try {
+            await setDoc(doc(db, 'orders', cleanId), updatedOrder);
+            firestoreSaved = true;
+          } catch (fallbackErr) {
+            firestoreErr = fallbackErr;
           }
         }
-      } else if (!apiRes) {
-        throw new Error('Administrator session expired. Please log in again.');
+
+        if (!firestoreSaved && !apiRes) {
+          ordersRef.current = previousOrders;
+          setOrders(previousOrders);
+          setProductSales(computeProductSalesFromOrders(previousOrders, currentCatalog));
+          try {
+            localStorage.setItem(LOCAL_ORDERS_KEY, JSON.stringify(previousOrders));
+          } catch {
+            // ignore
+          }
+          if (firestoreErr) {
+            handleFirestoreError(firestoreErr, OperationType.UPDATE, `orders/${cleanId}`);
+          }
+          throw apiError || new Error('Unable to save order update. Please try again.');
+        }
       }
 
-      setOrders(() => {
-        try {
-          localStorage.setItem(LOCAL_ORDERS_KEY, JSON.stringify(nextOrdersList));
-        } catch {
-          // ignore storage
-        }
-        return nextOrdersList;
-      });
-      setProductSales(
-        Array.isArray(apiRes?.productSales)
-          ? sortProductSalesDescending(apiRes.productSales)
-          : nextSales
-      );
+      if (Array.isArray(apiRes?.productSales)) {
+        setProductSales(sortProductSalesDescending(apiRes.productSales));
+      }
       showToast('Order updated');
     },
-    [adminApiCall, allProducts, orders, showToast]
+    [adminApiCall, orders, showToast]
   );
 
   const updateOrderStatus = useCallback(

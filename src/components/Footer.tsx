@@ -5,6 +5,7 @@ import { useStore } from '../context/StoreContext';
 import { BRAND_LOGO_URL } from '../config/storeConfig';
 import { trackPixelEvent } from '../lib/metaPixel';
 import { sanitizeExternalHref } from '../lib/formatters';
+import { AdScript501c } from './Ads';
 
 export const Footer: React.FC = () => {
   const { settings, showToast, t } = useStore();
@@ -61,6 +62,7 @@ export const Footer: React.FC = () => {
 
   return (
     <footer className="bg-[#0A0A0A] text-[#F5F5F5] border-t border-[#292929]">
+      <AdScript501c />
       <div className="mx-auto max-w-[1400px] px-4 sm:px-6 lg:px-10 py-14 lg:py-16">
         {/* Top 12-Column Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">

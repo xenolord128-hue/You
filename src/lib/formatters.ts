@@ -1,3 +1,8 @@
+import {
+  DeliveryLocationInput,
+  isInsideDhakaLocation,
+} from './deliveryZone';
+
 export function formatBDT(amount: number): string {
   const safe = Number.isFinite(amount) ? Math.round(amount) : 0;
   return `৳${safe.toLocaleString('en-US')}`;
@@ -16,16 +21,8 @@ export function normalizeBangladeshPhone(raw: string): string {
   return cleaned;
 }
 
-export function isDhakaCity(city: string): boolean {
-  const normalized = city.trim().toLowerCase();
-  return (
-    normalized === 'dhaka' ||
-    normalized.includes('dhaka') ||
-    normalized === 'savar' ||
-    normalized === 'keraniganj' ||
-    normalized === 'gazipur' ||
-    normalized === 'narayanganj'
-  );
+export function isDhakaCity(cityOrLocation: string | DeliveryLocationInput): boolean {
+  return isInsideDhakaLocation(cityOrLocation);
 }
 
 export function calculateDiscountPercent(

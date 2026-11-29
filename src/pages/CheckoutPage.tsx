@@ -21,9 +21,9 @@ import {
 import { useStore } from '../context/StoreContext';
 import {
   formatBDT,
-  isDhakaCity,
   validateBangladeshPhone,
 } from '../lib/formatters';
+import { calculateDeliveryShipping } from '../lib/deliveryZone';
 import { DeliveryMethod, OrderItem, PaymentMethod } from '../types/ecommerce';
 import {
   DhakaAddressAutocomplete,
@@ -488,20 +488,37 @@ export const CheckoutPage: React.FC = () => {
   ]);
 
   const subtotal = resolvedProductInfo.subtotal;
-  const inDhaka = isDhakaCity(city);
-  const baseShipping = inDhaka
-    ? settings.insideDhakaCharge
-    : settings.outsideDhakaCharge;
-  const freeEligible = subtotal >= settings.freeShippingThreshold && subtotal > 0;
-
-  const deliveryCharge =
-    subtotal === 0
-      ? 0
-      : deliveryMethod === 'Express Delivery'
-      ? (freeEligible ? 0 : baseShipping) + settings.expressSurcharge
-      : freeEligible
-      ? 0
-      : baseShipping;
+  const shippingSummary = useMemo(
+    () =>
+      calculateDeliveryShipping({
+        city,
+        area,
+        address: deliveryAddress,
+        postalCode,
+        subtotal,
+        deliveryMethod,
+        insideDhakaCharge: settings.insideDhakaCharge,
+        outsideDhakaCharge: settings.outsideDhakaCharge,
+        expressSurcharge: settings.expressSurcharge,
+        freeShippingThreshold: settings.freeShippingThreshold,
+      }),
+    [
+      city,
+      area,
+      deliveryAddress,
+      postalCode,
+      subtotal,
+      deliveryMethod,
+      settings.insideDhakaCharge,
+      settings.outsideDhakaCharge,
+      settings.expressSurcharge,
+      settings.freeShippingThreshold,
+    ]
+  );
+  const inDhaka = shippingSummary.isInsideDhaka;
+  const baseShipping = shippingSummary.baseShipping;
+  const freeEligible = shippingSummary.freeEligible;
+  const deliveryCharge = shippingSummary.deliveryCharge;
 
   const discount = appliedCoupon
     ? subtotal >= appliedCoupon.minOrder
@@ -947,7 +964,7 @@ export const CheckoutPage: React.FC = () => {
           ? 'Same-day / Next-morning (Within 24 hrs)'
           : '1–2 business days (Priority Dispatch)'
         : inDhaka
-        ? '24–48 hours inside Dhaka & Savar'
+        ? '24–48 hours inside Dhaka'
         : '3–5 business days nationwide';
 
     setIsSubmitting(true);
@@ -1660,7 +1677,7 @@ export const CheckoutPage: React.FC = () => {
                           {
                             id: 'Standard Delivery' as DeliveryMethod,
                             desc: inDhaka
-                              ? '24–48 hrs inside Dhaka & Savar'
+                              ? '24–48 hrs inside Dhaka'
                               : '3–5 business days nationwide',
                             cost: freeEligible ? 0 : baseShipping,
                           },
@@ -1722,7 +1739,7 @@ export const CheckoutPage: React.FC = () => {
                       <span className="inline-flex items-center gap-1.5">
                         <MapPin className="h-3.5 w-3.5 text-[#0A0A0A]" />
                         {inDhaka
-                          ? `Inside Dhaka / Savar Zone (${formatBDT(settings.insideDhakaCharge)} standard)`
+                          ? `Inside Dhaka Zone (${formatBDT(settings.insideDhakaCharge)} standard)`
                           : `Outside Dhaka Zone (${formatBDT(settings.outsideDhakaCharge)} standard)`}
                       </span>
                       {deliveryLocation && (

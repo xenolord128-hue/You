@@ -31,10 +31,12 @@ import {
   formatBDT,
   getVariantStockKey,
 } from '../lib/formatters';
+import { resolveEffectiveColorHex } from '../lib/colorResolver';
 import { ProductCard } from '../components/ProductCard';
 import { ProductQrModal } from '../components/ProductQrModal';
 import { SeoHead } from '../components/SeoHead';
 import { Reveal } from '../components/Motion';
+import { AdBanner300x250 } from '../components/Ads';
 import { trackPixelEvent } from '../lib/metaPixel';
 import { findCategoryByIdentifier } from '../lib/categoryUtils';
 import { apiUrl } from '../lib/api';
@@ -42,7 +44,8 @@ import { apiUrl } from '../lib/api';
 type TabKey = 'description' | 'material' | 'size' | 'care' | 'shipping';
 
 export const ProductDetailPage: React.FC = () => {
-  const { slug } = useParams<{ slug: string }>();
+  const params = useParams<{ slug?: string; productId?: string; id?: string }>();
+  const rawParam = params.slug || params.productId || params.id || '';
   const navigate = useNavigate();
   const {
     products,
@@ -63,13 +66,13 @@ export const ProductDetailPage: React.FC = () => {
   } = useStore();
 
   const decodedSlug = useMemo(() => {
-    if (!slug) return '';
+    if (!rawParam) return '';
     try {
-      return decodeURIComponent(slug).trim();
+      return decodeURIComponent(rawParam).trim();
     } catch {
-      return slug.trim();
+      return rawParam.trim();
     }
-  }, [slug]);
+  }, [rawParam]);
 
   const [directProduct, setDirectProduct] = useState<Product | null>(null);
   const [directLookupLoading, setDirectLookupLoading] = useState(false);
@@ -115,18 +118,21 @@ export const ProductDetailPage: React.FC = () => {
           }
         }
 
-        // 2. Fallback to direct Firestore lookup by slug or doc ID (ensures live/static direct links always resolve)
-        const slugQuery = isAdminAuthenticated
-          ? query(collection(db, 'products'), where('slug', '==', decodedSlug))
-          : query(
-              collection(db, 'products'),
-              where('slug', '==', decodedSlug),
-              where('status', '==', 'Published')
-            );
-        const slugSnap = await getDocs(slugQuery).catch(() => null);
-        if (slugSnap && !slugSnap.empty && active) {
-          setDirectProduct(normalizeProductMedia(slugSnap.docs[0].data() as Product));
-          return;
+        // 2. Fallback to direct Firestore lookup by slug, id, or sku
+        const fields = ['slug', 'id', 'sku'];
+        for (const field of fields) {
+          const q = isAdminAuthenticated
+            ? query(collection(db, 'products'), where(field, '==', decodedSlug))
+            : query(
+                collection(db, 'products'),
+                where(field, '==', decodedSlug),
+                where('status', '==', 'Published')
+              );
+          const snap = await getDocs(q).catch(() => null);
+          if (snap && !snap.empty && active) {
+            setDirectProduct(normalizeProductMedia(snap.docs[0].data() as Product));
+            return;
+          }
         }
 
         const docSnap = await getDoc(doc(db, 'products', decodedSlug)).catch(() => null);
@@ -739,7 +745,7 @@ export const ProductDetailPage: React.FC = () => {
                   >
                     <span
                       className="h-3.5 w-3.5 rounded-full border border-[#D4D3CE] shadow-xs"
-                      style={{ backgroundColor: c.hex }}
+                      style={{ backgroundColor: resolveEffectiveColorHex(c.name, c.hex) }}
                     />
                     <span>{c.name}</span>
                   </button>
@@ -888,6 +894,8 @@ export const ProductDetailPage: React.FC = () => {
               <span className="font-medium">100% Authentic</span>
             </div>
           </div>
+
+          <AdBanner300x250 />
 
           {/* PYTHOX Fit Concierge */}
           <form onSubmit={handleAskFitAdvisor} className="rounded-2xl bg-[#F3F2EE] border border-[#D4D3CE] p-4 space-y-2.5">

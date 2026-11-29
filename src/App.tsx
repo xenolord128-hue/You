@@ -132,6 +132,7 @@ const AppShell: React.FC = () => {
               <Route path="/trending" element={<ShopPage mode="trending" />} />
               <Route path="/winter-collection" element={<ShopPage mode="winter" />} />
               <Route path="/sale" element={<ShopPage mode="sale" />} />
+              <Route path="/product/:productId" element={<ProductDetailPage />} />
               <Route path="/product/:slug" element={<ProductDetailPage />} />
               <Route path="/collection/:slug" element={<CollectionPage />} />
               <Route path="/cart" element={<CartPage />} />

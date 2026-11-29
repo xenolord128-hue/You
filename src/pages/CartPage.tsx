@@ -91,7 +91,7 @@ export const CartPage: React.FC = () => {
                 className="py-5 sm:py-6 flex gap-4 sm:gap-6 items-start"
               >
                 <Link
-                  to={`/product/${item.slug}`}
+                  to={`/product/${item.productId || item.slug}`}
                   className="h-24 w-20 sm:h-32 sm:w-26 shrink-0 rounded-2xl bg-[#EAE9E4] overflow-hidden border border-[#D9D9D9]"
                 >
                   <img
@@ -106,7 +106,7 @@ export const CartPage: React.FC = () => {
                 <div className="flex-1 min-w-0 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="min-w-0">
                     <Link
-                      to={`/product/${item.slug}`}
+                      to={`/product/${item.productId || item.slug}`}
                       className="text-base font-medium text-[#0A0A0A] hover:underline block truncate"
                     >
                       {item.name}
@@ -228,7 +228,7 @@ export const CartPage: React.FC = () => {
                 <span>{formatBDT(subtotal)}</span>
               </div>
               <div className="flex justify-between text-[#292929]">
-                <span>Estimated Delivery (Dhaka / Savar)</span>
+                <span>Estimated Delivery (Inside Dhaka)</span>
                 <span>
                   {estimatedShipping === 0 ? 'Free' : formatBDT(estimatedShipping)}
                 </span>

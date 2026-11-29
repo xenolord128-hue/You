@@ -45,6 +45,11 @@ import {
   isProductCodeTaken,
   normalizeProductCode,
 } from '../lib/productCode';
+import {
+  normalizeProductColor,
+  resolveColorHexFromName,
+  resolveEffectiveColorHex,
+} from '../lib/colorResolver';
 
 const FALLBACK_CATEGORIES: ProductCategory[] = DEFAULT_CATEGORIES.map((c) => c.name);
 
@@ -181,6 +186,7 @@ export const AdminProductUploadForm: React.FC<AdminProductUploadFormProps> = ({
   ]);
   const [customColorName, setCustomColorName] = useState('');
   const [customColorHex, setCustomColorHex] = useState('#111111');
+  const [manualColorHexOverride, setManualColorHexOverride] = useState(false);
   const [shortDescription, setShortDescription] = useState('');
   const [description, setDescription] = useState('');
 
@@ -263,6 +269,7 @@ export const AdminProductUploadForm: React.FC<AdminProductUploadFormProps> = ({
     setSelectedColors([{ name: 'Black', hex: '#111111' }]);
     setCustomColorName('');
     setCustomColorHex('#111111');
+    setManualColorHexOverride(false);
     setShortDescription('');
     setDescription('');
     setImages([]);
@@ -315,6 +322,7 @@ export const AdminProductUploadForm: React.FC<AdminProductUploadFormProps> = ({
       setSelectedColors([{ name: 'Black', hex: '#111111' }]);
       setCustomColorName('');
       setCustomColorHex('#111111');
+      setManualColorHexOverride(false);
       setShortDescription('');
       setDescription('');
       setImages([]);
@@ -354,9 +362,12 @@ export const AdminProductUploadForm: React.FC<AdminProductUploadFormProps> = ({
     );
     setSelectedColors(
       Array.isArray(editingProduct.colors) && editingProduct.colors.length > 0
-        ? editingProduct.colors
+        ? editingProduct.colors.map(normalizeProductColor)
         : [{ name: 'Black', hex: '#111111' }]
     );
+    setCustomColorName('');
+    setCustomColorHex('#111111');
+    setManualColorHexOverride(false);
     setShortDescription(editingProduct.shortDescription || '');
     setDescription(editingProduct.description || '');
 
@@ -463,15 +474,22 @@ export const AdminProductUploadForm: React.FC<AdminProductUploadFormProps> = ({
       }));
       return;
     }
+    const autoResolvedHex = resolveColorHexFromName(cleanName);
+    const resolvedHex = manualColorHexOverride
+      ? customColorHex || autoResolvedHex || '#111111'
+      : autoResolvedHex || customColorHex || '#111111';
+
     setErrors((prev) => ({ ...prev, colors: undefined }));
     setSuccessBanner(null);
     setSelectedColors((prev) => {
       const filtered = prev.filter(
         (c) => c.name.toLowerCase() !== cleanName.toLowerCase()
       );
-      return [...filtered, { name: cleanName, hex: customColorHex || '#111111' }];
+      return [...filtered, { name: cleanName, hex: resolvedHex }];
     });
     setCustomColorName('');
+    setCustomColorHex('#111111');
+    setManualColorHexOverride(false);
   };
 
   const removeColor = (colorName: string) => {
@@ -1341,12 +1359,20 @@ export const AdminProductUploadForm: React.FC<AdminProductUploadFormProps> = ({
               className="h-[38px] px-2.5 rounded-[8px] border border-[#D4D4D3] bg-white inline-flex items-center gap-2 cursor-pointer"
               title="Choose color swatch"
             >
+              <span
+                aria-hidden="true"
+                className="w-5 h-5 rounded-full border border-black/20 shrink-0"
+                style={{ backgroundColor: customColorHex }}
+              />
               <input
                 id="upload-color-picker"
                 type="color"
                 value={customColorHex}
-                onChange={(e) => setCustomColorHex(e.target.value)}
-                className="w-6 h-6 border-0 p-0 bg-transparent cursor-pointer"
+                onChange={(e) => {
+                  setCustomColorHex(e.target.value.toUpperCase());
+                  setManualColorHexOverride(true);
+                }}
+                className="sr-only"
               />
               <span className="text-[11px] font-mono text-[#6A6A6A] uppercase">
                 {customColorHex}
@@ -1356,7 +1382,17 @@ export const AdminProductUploadForm: React.FC<AdminProductUploadFormProps> = ({
               type="text"
               value={customColorName}
               onChange={(e) => {
-                setCustomColorName(e.target.value);
+                const nextName = e.target.value;
+                setCustomColorName(nextName);
+                if (!nextName.trim()) {
+                  setCustomColorHex('#111111');
+                  setManualColorHexOverride(false);
+                } else if (!manualColorHexOverride) {
+                  const matchedHex = resolveColorHexFromName(nextName);
+                  if (matchedHex) {
+                    setCustomColorHex(matchedHex);
+                  }
+                }
                 if (errors.colors) setErrors((prev) => ({ ...prev, colors: undefined }));
               }}
               onKeyDown={(e) => {
@@ -1365,7 +1401,7 @@ export const AdminProductUploadForm: React.FC<AdminProductUploadFormProps> = ({
                   handleAddCustomColor();
                 }
               }}
-              placeholder="Color name (e.g. Graphite, Olive, Burgundy)"
+              placeholder="Color name (e.g. Red, Navy Blue, Olive, Burgundy)"
               className="admin-inp !w-auto min-w-[200px] flex-1 max-w-[300px]"
             />
             <button
@@ -1380,26 +1416,29 @@ export const AdminProductUploadForm: React.FC<AdminProductUploadFormProps> = ({
           {/* Selected Color Tags */}
           {selectedColors.length > 0 && (
             <div className="flex flex-wrap gap-2 pt-1">
-              {selectedColors.map((color) => (
-                <span
-                  key={color.name}
-                  className="inline-flex items-center gap-2 h-8 pl-2.5 pr-2 rounded-[8px] bg-[#F1F1F0] border border-[#D4D4D3] text-[12px] font-medium text-[#0A0A0A]"
-                >
+              {selectedColors.map((color) => {
+                const displayHex = resolveEffectiveColorHex(color.name, color.hex);
+                return (
                   <span
-                    className="w-3.5 h-3.5 rounded-full border border-black/20 shrink-0"
-                    style={{ backgroundColor: color.hex }}
-                  />
-                  <span>{color.name}</span>
-                  <button
-                    type="button"
-                    onClick={() => removeColor(color.name)}
-                    aria-label={`Remove color ${color.name}`}
-                    className="w-5 h-5 rounded hover:bg-[#E2E2E1] inline-flex items-center justify-center text-[#6A6A6A] hover:text-[#0A0A0A] cursor-pointer"
+                    key={color.name}
+                    className="inline-flex items-center gap-2 h-8 pl-2.5 pr-2 rounded-[8px] bg-[#F1F1F0] border border-[#D4D4D3] text-[12px] font-medium text-[#0A0A0A]"
                   >
-                    <X className="h-3 w-3" />
-                  </button>
-                </span>
-              ))}
+                    <span
+                      className="w-3.5 h-3.5 rounded-full border border-black/20 shrink-0"
+                      style={{ backgroundColor: displayHex }}
+                    />
+                    <span>{color.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => removeColor(color.name)}
+                      aria-label={`Remove color ${color.name}`}
+                      className="w-5 h-5 rounded hover:bg-[#E2E2E1] inline-flex items-center justify-center text-[#6A6A6A] hover:text-[#0A0A0A] cursor-pointer"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                );
+              })}
             </div>
           )}
 

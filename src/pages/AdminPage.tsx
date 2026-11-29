@@ -53,6 +53,7 @@ import {
   productMatchesCategory,
 } from '../lib/categoryUtils';
 import { buildAdminOrderNotification } from '../lib/orderNotification';
+import { getDeliveryZoneLabel } from '../lib/deliveryZone';
 
 type AdminTab =
   | 'overview'
@@ -295,11 +296,25 @@ export const AdminPage: React.FC = () => {
   const [isSeeding, setIsSeeding] = useState(false);
   const [linkingCloud, setLinkingCloud] = useState(false);
 
-  // Order delivery notes & notification retry state
+  // Order delivery notes, status update lock & notification retry state
   const [orderNotes, setOrderNotes] = useState<Record<string, string>>({});
+  const [updatingOrderIds, setUpdatingOrderIds] = useState<Record<string, boolean>>({});
   const [retryingNotificationOrderId, setRetryingNotificationOrderId] = useState<string | null>(
     null
   );
+  const handleOrderFieldUpdate = async (
+    orderId: string,
+    patch: { status?: OrderStatus; paymentStatus?: PaymentStatus; deliveryStatus?: string }
+  ) => {
+    setUpdatingOrderIds((prev) => ({ ...prev, [orderId]: true }));
+    try {
+      await updateOrderDetails(orderId, patch);
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Unable to update order.');
+    } finally {
+      setUpdatingOrderIds((prev) => ({ ...prev, [orderId]: false }));
+    }
+  };
   const notificationByOrderId = useMemo(() => {
     const map = new Map<string, OrderNotificationRecord>();
     orderNotifications.forEach((n) => {
@@ -1820,7 +1835,7 @@ export const AdminPage: React.FC = () => {
                               Edit
                             </button>
                             <Link
-                              to={`/product/${p.slug}`}
+                              to={`/product/${p.id}`}
                               title="Open product detail preview"
                               aria-label={`Preview ${p.name}`}
                               className="admin-btn admin-btn-sm"
@@ -2040,6 +2055,15 @@ export const AdminPage: React.FC = () => {
                             {o.area}, {o.city}
                             {o.postalCode && o.postalCode !== '0000' ? ` ${o.postalCode}` : ''}
                           </span>
+                          <span className="admin-sub text-[11px]">
+                            {getDeliveryZoneLabel({
+                              city: o.city,
+                              area: o.area,
+                              address: o.address,
+                              postalCode: o.postalCode,
+                            })}{' '}
+                            · Delivery: {formatBDT(o.shipping)}
+                          </span>
                         </div>
                         <div className="flex flex-col gap-1.5 min-w-0">
                           <span className="admin-sub !font-semibold !text-[#0A0A0A]">
@@ -2058,11 +2082,12 @@ export const AdminPage: React.FC = () => {
                           <select
                             className="admin-inp admin-inp-sm"
                             aria-label="Payment status"
+                            disabled={Boolean(updatingOrderIds[o.id])}
                             value={o.paymentStatus}
                             onChange={(e) =>
-                              void updateOrderDetails(o.id, {
+                              void handleOrderFieldUpdate(o.id, {
                                 paymentStatus: e.target.value as PaymentStatus,
-                              }).catch(() => {})
+                              })
                             }
                           >
                             {PAYMENT_STATUSES.map((ps) => (
@@ -2076,17 +2101,18 @@ export const AdminPage: React.FC = () => {
                         <div className="flex flex-col gap-1.5">
                           <span>
                             <span className="admin-pill" style={getPillStyle(o.status)}>
-                              {o.status}
+                              {updatingOrderIds[o.id] ? 'Saving...' : o.status}
                             </span>
                           </span>
                           <select
                             className="admin-inp admin-inp-sm"
                             aria-label="Order status"
+                            disabled={Boolean(updatingOrderIds[o.id])}
                             value={o.status}
                             onChange={(e) =>
-                              void updateOrderDetails(o.id, {
+                              void handleOrderFieldUpdate(o.id, {
                                 status: e.target.value as OrderStatus,
-                              }).catch(() => {})
+                              })
                             }
                           >
                             {ORDER_STATUSES.map((st) => (
@@ -2115,9 +2141,9 @@ export const AdminPage: React.FC = () => {
                                 orderNotes[o.id] !== undefined &&
                                 orderNotes[o.id] !== (o.deliveryStatus || '')
                               ) {
-                                void updateOrderDetails(o.id, {
+                                void handleOrderFieldUpdate(o.id, {
                                   deliveryStatus: orderNotes[o.id],
-                                }).catch(() => {});
+                                });
                               }
                             }}
                           />
@@ -3201,7 +3227,7 @@ export const AdminPage: React.FC = () => {
               <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-4">
                 <div className="admin-fld">
                   <label className="admin-lbl" htmlFor="st-0">
-                    Inside Dhaka / Savar charge (৳)
+                    Inside Dhaka charge (৳)
                   </label>
                   <input
                     className="admin-inp"

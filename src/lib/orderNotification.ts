@@ -1,4 +1,5 @@
 import { Order, OrderItem } from '../types/ecommerce';
+import { getDeliveryZoneLabel } from './deliveryZone';
 
 export const DEFAULT_PUBLIC_STORE_ORIGIN = 'https://pythoxworld.com';
 export const DEFAULT_STORE_NAME = 'PYTHOX WORLD';
@@ -29,6 +30,7 @@ export interface AdminOrderNotificationTemplateParams {
   customer_phone: string;
   delivery_address: string;
   city: string;
+  delivery_zone: string;
   postal_code: string;
   delivery_note: string;
   product_name: string;
@@ -227,6 +229,12 @@ export function buildAdminOrderNotification(
 
   const fullAddress = formatDeliveryAddressLine(order);
   const city = strOrNA(order.city);
+  const deliveryZone = getDeliveryZoneLabel({
+    city: order.city,
+    area: order.area,
+    address: order.address,
+    postalCode: order.postalCode,
+  });
   const rawPostal = typeof order.postalCode === 'string' ? order.postalCode.trim() : '';
   const postalCode = rawPostal && rawPostal !== '0000' ? rawPostal : 'N/A';
   const deliveryNote = strOrNA(order.deliveryNote);
@@ -356,6 +364,8 @@ export function buildAdminOrderNotification(
     '',
     `City: ${city}`,
     '',
+    `Delivery Zone: ${deliveryZone}`,
+    '',
     `Postal Code: ${postalCode}`,
     '',
     `Delivery Note: ${deliveryNote}`,
@@ -417,6 +427,7 @@ export function buildAdminOrderNotification(
       customer_phone: customerPhone,
       delivery_address: fullAddress,
       city,
+      delivery_zone: deliveryZone,
       postal_code: postalCode,
       delivery_note: deliveryNote,
       product_name: productNameField,

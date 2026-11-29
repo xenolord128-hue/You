@@ -229,7 +229,7 @@ export const SearchOverlay: React.FC = () => {
                 {localResults.map((p) => (
                   <Link
                     key={p.id}
-                    to={`/product/${p.slug}`}
+                    to={`/product/${p.id}`}
                     onClick={() => setIsSearchOpen(false)}
                     className="flex items-center gap-3 p-2.5 rounded-xl bg-white border border-[#D9D9D9] hover:border-[#0A0A0A] transition-colors"
                   >

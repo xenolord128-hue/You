@@ -66,12 +66,12 @@ export const FloatingContact: React.FC = () => {
         onClick={() => setExpanded((v) => !v)}
         aria-label="Customer Support Concierge"
         aria-expanded={expanded}
-        className="relative h-12 w-12 sm:h-13 sm:w-13 rounded-2xl bg-[#0A0A0A] border border-white/25 text-white flex items-center justify-center shadow-lg hover:bg-[#242424] active:scale-[0.95] transition-all duration-150 cursor-pointer"
+        className="relative h-12 w-12 sm:h-13 sm:w-13 rounded-2xl bg-white border border-[#0A0A0A]/25 text-[#0A0A0A] flex items-center justify-center shadow-lg hover:bg-[#EAE9E4] active:scale-[0.95] transition-all duration-150 cursor-pointer"
       >
         {expanded ? (
-          <X className="h-5 w-5 text-white" />
+          <X className="h-5 w-5 text-[#0A0A0A]" />
         ) : (
-          <Headphones className="h-5 w-5 text-white" />
+          <Headphones className="h-5 w-5 text-[#0A0A0A]" />
         )}
       </button>
     </div>
